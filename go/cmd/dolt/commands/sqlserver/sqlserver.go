@@ -129,7 +129,7 @@ SUPPORTED CONFIG FILE FIELDS:
 
 {{.EmphasisLeft}}listener.port{{.EmphasisRight}}: The port that the server should listen on
 
-{{.EmphasisLeft}}listener.socket_activation{{.EmphasisRight}}: If true, the server serves on the listening socket passed via systemd socket activation (LISTEN_FDS, fd 3) instead of binding a TCP or unix socket. {{.EmphasisLeft}}listener.host{{.EmphasisRight}}, {{.EmphasisLeft}}listener.port{{.EmphasisRight}} and {{.EmphasisLeft}}listener.socket{{.EmphasisRight}} are ignored in this mode.
+{{.EmphasisLeft}}listener.socket_activation{{.EmphasisRight}}: If true, the server serves on the listening socket passed via systemd socket activation (LISTEN_PID/LISTEN_FDS, fd 3) instead of binding a TCP or unix socket. {{.EmphasisLeft}}listener.host{{.EmphasisRight}}, {{.EmphasisLeft}}listener.port{{.EmphasisRight}} and {{.EmphasisLeft}}listener.socket{{.EmphasisRight}} are ignored in this mode.
 
 {{.EmphasisLeft}}listener.max_connections{{.EmphasisRight}}: The number of simultaneous connections that the server will accept
 
@@ -219,7 +219,7 @@ func (cmd SqlServerCmd) ArgParserWithName(name string) *argparser.ArgParser {
 	ap.SupportsString(commands.BranchCtrlPathFlag, "", "branch control file", "Path to a file to load and store branch control permissions. Defaults to `$doltcfg-dir/branch_control.db`. Will be created as needed.")
 	ap.SupportsString(allowCleartextPasswordsFlag, "", "allow-cleartext-passwords", "Allows use of cleartext passwords. Defaults to false.")
 	ap.SupportsOptionalString(socketFlag, "", "socket file", "Path for the unix socket file. Defaults to '/tmp/mysql.sock'.")
-	ap.SupportsFlag(socketActivationFlag, "", "Systemd socket activation: serve on the listening socket passed via LISTEN_FDS instead of binding a TCP/unix socket. Can also be set in the yaml config as listener.socket_activation. Requires LISTEN_FDS to be set in the environment when the server starts. The host, port and socket settings are ignored in this mode.")
+	ap.SupportsFlag(socketActivationFlag, "", "Systemd socket activation: serve on the listening socket passed via LISTEN_FDS instead of binding a TCP/unix socket. Can also be set in the yaml config as listener.socket_activation. Requires LISTEN_PID and LISTEN_FDS to be set in the environment when the server starts. The host, port and socket settings are ignored in this mode.")
 	ap.SupportsUint(remotesapiPortFlag, "", "remotesapi port", "Sets the port for a server which can expose the databases in this sql-server over remotesapi, so that clients can clone or pull from this server.")
 	ap.SupportsFlag(remotesapiReadOnlyFlag, "", "Disable writes to the sql-server via the push operations. SQL writes are unaffected by this setting.")
 	ap.SupportsString(goldenMysqlConn, "", "mysql connection string", "Provides a connection string to a MySQL instance to be used to validate query results")
