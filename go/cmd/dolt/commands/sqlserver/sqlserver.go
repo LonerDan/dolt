@@ -16,11 +16,15 @@ package sqlserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/sirupsen/logrus"
@@ -46,6 +50,7 @@ const (
 	logFormatFlag               = "logformat"
 	noAutoCommitFlag            = "no-auto-commit"
 	configFileFlag              = "config"
+	stdinConfigArg              = "-"
 	queryParallelismFlag        = "query-parallelism"
 	maxConnectionsFlag          = "max-connections"
 	maxWaitConnectionsFlag      = "back-log"
@@ -81,7 +86,8 @@ var sqlServerDocs = cli.CommandDocumentationContent{
 		"Parameters can be specified using a yaml configuration file passed to the server via " +
 		"{{.EmphasisLeft}}--config <file>{{.EmphasisRight}}, or by using the supported switches and flags to configure " +
 		"the server directly on the command line. If {{.EmphasisLeft}}--config <file>{{.EmphasisRight}} is provided all" +
-		" other command line arguments are ignored.\n\nThis is an example yaml configuration file showing all supported" +
+		" other command line arguments are ignored. Passing {{.EmphasisLeft}}--config -{{.EmphasisRight}} (a single dash) reads the yaml" +
+		" configuration from stdin instead of a file.\n\nThis is an example yaml configuration file showing all supported" +
 		" items and their default values:\n\n" +
 		indentLines(servercfg.ServerConfigAsYAMLConfig(DefaultCommandLineServerConfig()).String()) + "\n\n" + `
 ENVIRONMENT VARIABLE INTERPOLATION:
@@ -189,7 +195,7 @@ func (cmd SqlServerCmd) ArgParserWithName(name string) *argparser.ArgParser {
 	serverConfig := DefaultCommandLineServerConfig()
 
 	ap := argparser.NewArgParserWithVariableArgs(name)
-	ap.SupportsString(configFileFlag, "", "file", "When provided configuration is taken from the yaml config file and all command line parameters are ignored.")
+	ap.SupportsString(configFileFlag, "", "file", "When provided configuration is taken from the yaml config file and all command line parameters are ignored. Pass `-` to read the yaml configuration from stdin instead of a file, which is useful for supervising processes that want to configure the server without materializing a config file on disk.")
 	ap.SupportsString(hostFlag, "H", "host address", fmt.Sprintf("Defines the host address that the server will run on. Defaults to `%v`.", serverConfig.Host()))
 	ap.SupportsUint(portFlag, "P", "port", fmt.Sprintf("Defines the port that the server will run on. Defaults to `%v`.", serverConfig.Port()))
 	// TODO: After December 2025, remove the deprecated user/password arguments completely from the command line
@@ -265,6 +271,22 @@ func (cmd SqlServerCmd) Exec(ctx context.Context, commandStr string, args []stri
 	}
 
 	return 0
+}
+
+// stdinConfig caching: the yaml config passed via `--config -` is consumed
+// once per process, but two code paths need it (GetDataDirPreStart runs early
+// in dolt.go before StartServer) — read exactly once and reuse.
+var (
+	stdinConfigOnce sync.Once
+	stdinConfigData []byte
+	stdinConfigErr  error
+)
+
+func readStdinConfigData() ([]byte, error) {
+	stdinConfigOnce.Do(func() {
+		stdinConfigData, stdinConfigErr = io.ReadAll(os.Stdin)
+	})
+	return stdinConfigData, stdinConfigErr
 }
 
 func validateSqlServerArgs(apr *argparser.ArgParseResults) error {
@@ -349,7 +371,17 @@ func StartServer(ctx context.Context, versionStr, commandStr string, args []stri
 
 	engineVars := sqle.NewEngineVariables()
 
-	cli.Printf("Starting server with Config %v\n", servercfg.ConfigInfo(serverConfig))
+	// In json log format a bare text banner would break JSON-lines consumers.
+	// This runs BEFORE Serve()'s InitLogging configures the logrus formatter,
+	// so emit logrus-shaped JSON ourselves. In text mode keep the historical
+	// banner.
+	if strings.ToLower(string(serverConfig.LogFormat())) != string(servercfg.LogFormat_JSON) {
+		cli.Printf("Starting server with Config %v\n", servercfg.ConfigInfo(serverConfig))
+	} else {
+		cfgJSON, _ := json.Marshal(servercfg.ConfigInfo(serverConfig))
+		fmt.Fprintf(cli.CliErr, "{\"level\":\"info\",\"msg\":\"starting server\",\"time\":\"%s\",\"config\":%s}\n",
+			time.Now().Format(time.RFC3339), cfgJSON)
+	}
 
 	// Build MCP config if any MCP-related options are present
 	var mcpCfg *MCPConfig
@@ -411,10 +443,22 @@ func GetDataDirPreStart(fs filesys.Filesys, args []string) (string, error) {
 	var cfgDataDir string
 	confArg, hasConfArg := apr.GetValue(configFileFlag)
 	if hasConfArg {
-		reader := DoltServerConfigReader{}
-		cfg, err := reader.ReadConfigFile(fs, confArg)
-		if err != nil {
-			return "", err
+		var cfg servercfg.ServerConfig
+		if confArg == stdinConfigArg {
+			data, err := readStdinConfigData()
+			if err != nil {
+				return "", fmt.Errorf("Failed to read yaml config from stdin. Error: %s", err.Error())
+			}
+			cfg, err = servercfg.YamlConfigFromBytes(data)
+			if err != nil {
+				return "", err
+			}
+		} else {
+			reader := DoltServerConfigReader{}
+			cfg, err = reader.ReadConfigFile(fs, confArg)
+			if err != nil {
+				return "", err
+			}
 		}
 
 		if cfg.DataDir() != "" {
@@ -479,9 +523,22 @@ func getServerConfig(cwdFS filesys.Filesys, apr *argparser.ArgParseResults, data
 		return reader.ReadConfigArgs(apr, dataDirOverride)
 	}
 
-	cfg, err := reader.ReadConfigFile(cwdFS, cfgFile)
-	if err != nil {
-		return nil, err
+	var cfg servercfg.ServerConfig
+	if cfgFile == stdinConfigArg {
+		data, err := readStdinConfigData()
+		if err != nil {
+			return nil, fmt.Errorf("Failed to read yaml config from stdin. Error: %s", err.Error())
+		}
+		cfg, err = servercfg.YamlConfigFromBytes(data)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		cfg, err = reader.ReadConfigFile(cwdFS, cfgFile)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if connStr, ok := apr.GetValue(goldenMysqlConn); ok {
@@ -533,6 +590,8 @@ func GetClientConfig(cwdFS filesys.Filesys, creds *cli.UserPassword, apr *argpar
 
 // setupDoltConfig updates the given server config with where to create .doltcfg directory
 func setupDoltConfig(dEnv *env.DoltEnv, cwd filesys.Filesys, apr *argparser.ArgParseResults, config servercfg.ServerConfig) error {
+	// A yaml config (file or stdin) already defines everything the config dir
+	// would be derived from, so there is nothing to set up here.
 	if _, ok := apr.GetValue(configFileFlag); ok {
 		return nil
 	}
