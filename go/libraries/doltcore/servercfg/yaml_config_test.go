@@ -185,6 +185,26 @@ remotesapi:
 	require.Equal(t, 8000, *config.RemotesapiPort())
 }
 
+func TestUnmarshallSocketActivation(t *testing.T) {
+	testStr := `
+listener:
+  socket_activation: true
+`
+	config, err := NewYamlConfig([]byte(testStr))
+	require.NoError(t, err)
+	require.True(t, config.SocketActivation())
+
+	// Absent -> false (not enabled).
+	config, err = NewYamlConfig([]byte("\nlistener:\n  port: 3307\n"))
+	require.NoError(t, err)
+	require.False(t, config.SocketActivation())
+
+	// Explicitly false stays false.
+	config, err = NewYamlConfig([]byte("\nlistener:\n  socket_activation: false\n"))
+	require.NoError(t, err)
+	require.False(t, config.SocketActivation())
+}
+
 func TestUnmarshallCluster(t *testing.T) {
 	testStr := `
 cluster:

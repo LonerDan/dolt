@@ -58,6 +58,7 @@ type commandLineServerConfig struct {
 	branchControlFilePath   string
 	allowCleartextPasswords bool
 	socket                  string
+	socketActivation        bool
 	remotesapiPort          *int
 	remotesapiReadOnly      *bool
 	goldenMysqlConn         string
@@ -116,6 +117,10 @@ func NewCommandLineConfig(creds *cli.UserPassword, apr *argparser.ArgParseResult
 			sock = servercfg.DefaultUnixSocketFilePath
 		}
 		config.WithSocket(sock)
+	}
+
+	if apr.Contains(socketActivationFlag) {
+		config.WithSocketActivation(true)
 	}
 
 	if host, ok := apr.GetValue(hostFlag); ok {
@@ -444,6 +449,12 @@ func (cfg *commandLineServerConfig) Socket() string {
 	return cfg.socket
 }
 
+// SocketActivation returns true if the server should serve on the listening
+// socket passed via systemd socket activation instead of binding its own listener.
+func (cfg *commandLineServerConfig) SocketActivation() bool {
+	return cfg.socketActivation
+}
+
 // WithHost updates the host and returns the called `*commandLineServerConfig`, which is useful for chaining calls.
 func (cfg *commandLineServerConfig) WithHost(host string) *commandLineServerConfig {
 	cfg.host = host
@@ -561,6 +572,14 @@ func (cfg *commandLineServerConfig) withAllowCleartextPasswords(allow bool) *com
 func (cfg *commandLineServerConfig) WithSocket(sockFilePath string) *commandLineServerConfig {
 	cfg.socket = sockFilePath
 	cfg.valuesSet[servercfg.SocketKey] = struct{}{}
+	return cfg
+}
+
+// WithSocketActivation updates whether the server serves on the systemd-passed
+// listening socket (LISTEN_FDS) instead of binding its own listener.
+func (cfg *commandLineServerConfig) WithSocketActivation(socketActivation bool) *commandLineServerConfig {
+	cfg.socketActivation = socketActivation
+	cfg.valuesSet[servercfg.SocketActivationKey] = struct{}{}
 	return cfg
 }
 

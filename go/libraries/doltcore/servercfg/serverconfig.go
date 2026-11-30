@@ -226,6 +226,11 @@ type ServerConfig interface {
 	AllowCleartextPasswords() bool
 	// Socket is a path to the unix socket file
 	Socket() string
+	// SocketActivation is true if the server should serve on the listening socket
+	// passed via systemd socket activation (LISTEN_PID/LISTEN_FDS) instead of
+	// binding its own TCP/unix listener. Host, port and socket settings are
+	// ignored in this mode.
+	SocketActivation() bool
 	// RemotesapiPort is the port to use for serving a remotesapi interface with this sql-server instance.
 	// A remotesapi interface will allow this sql-server process to be used
 	// as a dolt remote for things like `clone`, `fetch` and read
@@ -374,6 +379,7 @@ const (
 	JwksConfigKey                     = "jwks_config"
 	AllowCleartextPasswordsKey        = "allow_cleartext_passwords"
 	SocketKey                         = "socket"
+	SocketActivationKey               = "socket_activation"
 	RemotesapiPortKey                 = "remotesapi_port"
 	RemotesapiReadOnlyKey             = "remotesapi_read_only"
 	ClusterConfigKey                  = "cluster_config"

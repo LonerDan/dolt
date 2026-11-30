@@ -1319,6 +1319,18 @@ func getConfigFromServerConfigWithVariables(serverConfig servercfg.ServerConfig,
 
 // handleProtocolAndAddress returns new server.Config object with only Protocol and Address defined.
 func handleProtocolAndAddress(serverConfig servercfg.ServerConfig) (server.Config, error) {
+	if serverConfig.SocketActivation() {
+		// Socket activation: no listener is bound by dolt. The pre-bound
+		// listening socket arrives via LISTEN_FDS (fd 3) and is passed to
+		// go-mysql-server via Config.Listener, so it skips binding its own
+		// listener entirely. Host, port and unix socket settings are ignored.
+		lis, err := systemdActivatedListener()
+		if err != nil {
+			return server.Config{}, err
+		}
+		return server.Config{Listener: lis}, nil
+	}
+
 	serverConf := server.Config{Protocol: "tcp"}
 
 	portAsString := strconv.Itoa(serverConfig.Port())

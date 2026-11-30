@@ -83,6 +83,7 @@ type UserYAMLConfig struct {
 type ListenerYAMLConfig struct {
 	HostStr                 *string `yaml:"host,omitempty"`
 	PortNumber              *int    `yaml:"port,omitempty"`
+	SocketActivation        *bool   `yaml:"socket_activation,omitempty" minver:"TBD"`
 	MaxConnections          *uint64 `yaml:"max_connections,omitempty"`
 	BackLog                 *uint32 `yaml:"back_log,omitempty" minver:"1.50.10"`
 	MaxConnectionsTimeoutMs *uint64 `yaml:"max_connections_timeout_millis,omitempty" minver:"1.50.10"`
@@ -305,6 +306,7 @@ func ServerConfigSetValuesAsYAMLConfig(cfg ServerConfig) *YAMLConfig {
 		ListenerConfig: ListenerYAMLConfig{
 			HostStr:                 zeroIf(ptr(cfg.Host()), !cfg.ValueSet(HostKey)),
 			PortNumber:              zeroIf(ptr(cfg.Port()), !cfg.ValueSet(PortKey)),
+			SocketActivation:        zeroIf(ptr(cfg.SocketActivation()), !cfg.ValueSet(SocketActivationKey)),
 			MaxConnections:          zeroIf(ptr(cfg.MaxConnections()), !cfg.ValueSet(MaxConnectionsKey)),
 			BackLog:                 zeroIf(ptr(cfg.MaxWaitConnections()), !cfg.ValueSet(MaxWaitConnectionsKey)),
 			MaxConnectionsTimeoutMs: zeroIf(ptr(uint64(cfg.MaxWaitConnectionsTimeout().Milliseconds())), !cfg.ValueSet(MaxWaitConnectionsTimeoutKey)),
@@ -623,6 +625,13 @@ func (cfg YAMLConfig) Port() int {
 	}
 
 	return *cfg.ListenerConfig.PortNumber
+}
+
+// SocketActivation returns true if the server should serve on the listening
+// socket passed via systemd socket activation (LISTEN_PID/LISTEN_FDS) instead
+// of binding its own TCP/unix listener.
+func (cfg YAMLConfig) SocketActivation() bool {
+	return cfg.ListenerConfig.SocketActivation != nil && *cfg.ListenerConfig.SocketActivation
 }
 
 // ReadTimeout returns the read timeout in milliseconds.
